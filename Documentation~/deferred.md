@@ -1,7 +1,6 @@
 # Deferred after Extraction V1
 
 - Completion/result API and integration with external orchestration; optional EcaSystems adapter only in a later iteration.
-- SpeechBubble extraction using the shared Text subsystem.
 - Optional Unity Localization adapter, localization automation/table generation and locale-refresh behavior.
 - Dialogue/view ownership across scenes; disposing an active controller does not hide its view.
 - Repeated StartDialogue currently replaces playback without a queue or completion notification.

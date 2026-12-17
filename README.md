@@ -1,6 +1,6 @@
 # Dialogue System
 
-Extraction V1 baseline of a linear dialogue player and its reusable text subsystem.
+Linear dialogue playback and world-anchored speech bubbles share a rich text renderer.
 Targets **Unity 6000.5.6f1** and the existing UI Toolkit implementation. No older Unity compatibility is claimed.
 
 ## Package
@@ -68,7 +68,18 @@ The view relies on the exact UXML element names and its serialized timing asset.
 
 Source algorithms were preserved; game input and localization boundaries were detached. Extracted scripts/assets have fresh GUIDs, with serialized references remapped inside the package. This is not an automatic migration of existing game scenes or serialized type identities.
 
-See `Documentation~/extraction-v1.md` for source comparison, validation and known behavior differences, and `Documentation~/deferred.md` for deliberately deferred issues. The [original audit](Documentation~/History/init.md) was archived unchanged from `audit.md`. No scenes, tests, SpeechBubble feature or game content are included in V1.
+See `Documentation~/extraction-v1.md` for source comparison, validation and known behavior differences, and `Documentation~/deferred.md` for deliberately deferred issues. The [original audit](Documentation~/History/init.md) was archived unchanged from `audit.md`. Demo scenes and runtime checks live in the adjacent Sandbox.
+
+## Speech bubbles
+
+Use `DialogueSystem.SpeechBubble`. Add a `SpeechBubbleAnchor` to a world transform and a `SpeechBubbleController` per independent speaker. Assign its anchor, camera, screen-space PanelRenderer and `Runtime/SpeechBubble/SpeechBubbleView.uxml` in the Inspector, or configure it at runtime. The demo uses the existing PanelSettings from `Runtime/Dialogue/UI`.
+
+```csharp
+bubble.Configure(anchor, camera, panelRenderer, template);
+bubble.Show("[effect=wave]Hello![/effect]", 3f);
+```
+
+Pass resolved text directly. A second `Show` replaces the message and resets its timer. The default is 2.5 seconds. Call `Hide()` to dismiss early. The scaled timer continues offscreen. Visible text effects use unscaled time. Disabling the controller removes its visual tree. The application supplies the panel and camera, with Camera.main as a fallback. No dialogue session or input adapter is required.
 
 ## Validation
 

@@ -1,0 +1,31 @@
+.speech-bubble-root {
+    position: absolute;
+}
+
+.speech-bubble {
+    position: relative;
+
+    max-width: 240px;
+
+    padding: 8px 12px;
+
+    background-color: rgb(35, 35, 35);
+}
+
+.speech-bubble__text {
+    white-space: normal;
+    color: white;
+}
+
+.speech-bubble__tail {
+    position: absolute;
+
+    width: 8px;
+    height: 8px;
+
+    bottom: -4px;
+
+    background-color: rgb(35, 35, 35);
+
+    rotate: 45deg;
+}
