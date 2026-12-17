@@ -11,9 +11,10 @@ namespace DialogueSystem
     {
         private readonly DialogueView dialogueView;
 
-        private Dialogue dialogue;
+        private DialogueLine[] lines;
         private int currentLineIndex;
-        private bool isDialogueActive;
+        private DialogueHandle active;
+        private bool disposed;
 
         private string[] currentPages;
         private int currentPageIndex;
@@ -39,6 +40,7 @@ namespace DialogueSystem
                 presentationResolver;
 
 
+            dialogueView.PlaybackInterrupted += Interrupt;
             dialogueView.TextEventTriggered +=
                 OnTextEventTriggered;
         }
@@ -46,6 +48,10 @@ namespace DialogueSystem
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
+            dialogueView.PlaybackInterrupted -= Interrupt;
+            Finish(DialogueResult.Interrupted);
             dialogueView.TextEventTriggered -=
                 OnTextEventTriggered;
         }
@@ -65,7 +71,7 @@ namespace DialogueSystem
 
         public void Submit()
         {
-            if (!isDialogueActive)
+            if (active == null)
                 return;
 
             if (dialogueView.IsWaiting)
@@ -108,83 +114,83 @@ namespace DialogueSystem
         }
 
 
-        public void Cancel()
-        {
-            if (!isDialogueActive)
-                return;
+        public void Cancel() => Finish(DialogueResult.Cancelled);
 
-            EndDialogue();
+        public void EndDialogue() => Cancel();
+
+        private void Interrupt() => Finish(DialogueResult.Interrupted, hide: false);
+
+        private void Finish(DialogueResult result, bool hide = true)
+        {
+            if (active == null) return;
+            active.Finish(result);
+            active = null;
+            lines = null;
+            currentPages = null;
+            if (hide && dialogueView && dialogueView.IsBootstrapped)
+                dialogueView.Hide();
         }
 
+        public DialogueHandle StartLine(DialogueLine line) =>
+            Begin(line, null);
 
-        public void StartDialogue(
-            Dialogue newDialogue
-        )
+        public DialogueHandle StartDialogue(Dialogue newDialogue)
         {
-            if (newDialogue == null)
-                return;
+            if (disposed) throw new ObjectDisposedException(nameof(DialogueController));
+            if (newDialogue == null) return new DialogueHandle(DialogueResult.Interrupted);
+            var sequence = newDialogue.lines;
+            if (sequence == null || sequence.Length == 0)
+            {
+                Finish(DialogueResult.Replaced);
+                return new DialogueHandle(DialogueResult.Completed);
+            }
+            return Begin(sequence[0], sequence);
+        }
 
-            dialogue =
-                newDialogue;
+        private DialogueHandle Begin(DialogueLine first, DialogueLine[] sequence)
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(DialogueController));
+            if (first == null || !dialogueView || !dialogueView.IsBootstrapped)
+                return new DialogueHandle(DialogueResult.Interrupted);
 
-            currentLineIndex =
-                0;
-
-            isDialogueActive =
-                true;
-
+            Finish(DialogueResult.Replaced);
+            var handle = new DialogueHandle(Cancel);
+            active = handle;
+            lines = sequence;
+            currentLineIndex = 0;
             dialogueView.Show();
-            ShowCurrentLine();
+            ShowLine(first);
+            return handle;
         }
-
 
         public void Next()
         {
-            currentLineIndex++;
-
-            if (
-                dialogue == null ||
-                dialogue.lines == null ||
-                currentLineIndex >=
-                    dialogue.lines.Length
-            )
+            if (active == null) return;
+            if (lines == null || ++currentLineIndex >= lines.Length)
             {
-                EndDialogue();
+                Finish(DialogueResult.Completed);
                 return;
             }
-
-            ShowCurrentLine();
+            ShowLine(lines[currentLineIndex]);
         }
 
-
-        public void EndDialogue()
+        private void ShowLine(DialogueLine line)
         {
-            isDialogueActive = false;
-
-            dialogueView.Hide();
-
-        }
-
-
-        private void ShowCurrentLine()
-        {
-            if (
-                dialogue == null ||
-                dialogue.lines == null ||
-                currentLineIndex < 0 ||
-                currentLineIndex >=
-                    dialogue.lines.Length
-            )
+            if (line == null)
             {
-                EndDialogue();
+                Finish(DialogueResult.Interrupted);
                 return;
             }
+            try { PresentLine(line); }
+            catch
+            {
+                Finish(DialogueResult.Interrupted);
+                throw;
+            }
+        }
 
-            DialogueLine line =
-                dialogue.lines[
-                    currentLineIndex
-                ];
-
+        private void PresentLine(DialogueLine line)
+        {
             currentPresentation =
                 presentationResolver.Resolve(
                     line.presentation

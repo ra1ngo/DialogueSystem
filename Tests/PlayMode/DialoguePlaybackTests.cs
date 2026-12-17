@@ -48,6 +48,176 @@ namespace DialogueSystem.Tests
             controller.StartDialogue(new Dialogue { lines = lines });
 
         [Test]
+        public void LineWaitAndPagesKeepTheSamePendingResultUntilLastSubmit()
+        {
+            IDialogueSystem api = controller;
+            var run = api.StartLine(Line("A[wait]B[page]C"));
+            Assert.That(run.Result, Is.Null);
+            Assert.That(run.keepWaiting, Is.True);
+            api.Submit();
+            Assert.That(View.IsWaiting, Is.True);
+            api.Submit();
+            api.Submit();
+            Assert.That(text.text, Is.EqualTo("AB"));
+            api.Submit();
+            api.Submit();
+            Assert.That(text.text, Is.EqualTo("C"));
+            Assert.That(run.IsCompleted, Is.False);
+            api.Submit();
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+            Assert.That(run.keepWaiting, Is.False);
+            run.Cancel();
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [Test]
+        public void SequenceCompletesOnlyAfterLastLine()
+        {
+            var run = controller.StartDialogue(new Dialogue {
+                lines = new[] { Line("One", "system"), Line("Two", "system") }
+            });
+            controller.Submit();
+            Assert.That(text.text, Is.EqualTo("Two"));
+            Assert.That(run.Result, Is.Null);
+            controller.Submit();
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [Test]
+        public void ReplacedSequenceCannotCancelNextLine()
+        {
+            var old = controller.StartDialogue(new Dialogue { lines = new[] { Line("First"), Line("Last") } });
+            var current = controller.StartLine(Line("New", "system"));
+            Assert.That(old.Result, Is.EqualTo(DialogueResult.Replaced));
+            old.Cancel();
+            Assert.That(current.Result, Is.Null);
+            Assert.That(Visible, Is.True);
+            current.Cancel();
+            current.Cancel();
+            Assert.That(current.Result, Is.EqualTo(DialogueResult.Cancelled));
+            Assert.That(Visible, Is.False);
+            Assert.That(old.Result, Is.EqualTo(DialogueResult.Replaced));
+        }
+
+        [Test]
+        public void ExplicitCloseDuringWaitIsCancellation()
+        {
+            var first = controller.StartLine(Line("A[wait]B"));
+            controller.Submit();
+            controller.Cancel();
+            Assert.That(first.Result, Is.EqualTo(DialogueResult.Cancelled));
+            var second = controller.StartLine(Line("Second"));
+            controller.EndDialogue();
+            Assert.That(second.Result, Is.EqualTo(DialogueResult.Cancelled));
+        }
+
+        [Test]
+        public void DisposalInterruptsAndCannotBeReused()
+        {
+            var run = controller.StartLine(Line("Pending"));
+            controller.Dispose();
+            controller.Dispose();
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Interrupted));
+            Assert.That(Visible, Is.False);
+            Assert.Throws<System.ObjectDisposedException>(() => controller.StartLine(Line("Again")));
+        }
+
+        [Test]
+        public void EmptySequenceCompletesWithoutLeavingThePreviousRunPending()
+        {
+            var old = controller.StartLine(Line("One"));
+            var empty = controller.StartDialogue(new Dialogue { lines = new DialogueLine[0] });
+            Assert.That(old.Result, Is.EqualTo(DialogueResult.Replaced));
+            Assert.That(empty.Result, Is.EqualTo(DialogueResult.Completed));
+            Assert.That(Visible, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator DisablingViewInterruptsAndReenableAllowsFreshPlayback()
+        {
+            var old = controller.StartLine(Line("Old"));
+            View.enabled = false;
+            Assert.That(old.Result, Is.EqualTo(DialogueResult.Interrupted));
+            Assert.That(controller.StartLine(Line("Unavailable")).Result, Is.EqualTo(DialogueResult.Interrupted));
+            View.enabled = true;
+            yield return Until(() => View.IsBootstrapped, "re-enabled view");
+            var current = controller.StartLine(Line("New", "system"));
+            old.Cancel();
+            controller.Submit();
+            Assert.That(current.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyViewInterruptsWithoutControllerDisposal()
+        {
+            var run = controller.StartLine(Line("Active"));
+            Object.Destroy(Host);
+            yield return null;
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Interrupted));
+        }
+
+        [UnityTest]
+        public IEnumerator YieldResumesExactlyOnceAfterSubmit()
+        {
+            var run = controller.StartLine(Line("Ready", "system"));
+            int resumes = 0;
+            IEnumerator Wait()
+            {
+                yield return run;
+                resumes++;
+            }
+            View.StartCoroutine(Wait());
+            yield return null;
+            Assert.That(resumes, Is.Zero);
+            controller.Submit();
+            yield return Until(() => resumes > 0, "coroutine completion");
+            run.Cancel();
+            yield return null;
+            Assert.That(resumes, Is.EqualTo(1));
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [Test]
+        public void CancelFromTextEventStopsSkipBeforeLaterEvents()
+        {
+            var run = controller.StartLine(Line("A[event=stop]B[event=stale]"));
+            void Stop(string id) => run.Cancel();
+            View.TextEventTriggered += Stop;
+            try { controller.Submit(); }
+            finally { View.TextEventTriggered -= Stop; }
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Cancelled));
+            Assert.That(events, Is.EqualTo(new[] { "stop" }));
+            Assert.That(Visible, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator ImmediateEventCanReplaceRunningLineWithoutOverwritingNewCoroutine()
+        {
+            DialogueHandle replacement = null;
+            void Replace(string id) => replacement = controller.StartLine(Line("Fresh"));
+            View.TextEventTriggered += Replace;
+            DialogueHandle old;
+            try { old = controller.StartLine(Line("[event=replace]Old[event=stale]")); }
+            finally { View.TextEventTriggered -= Replace; }
+            Assert.That(old.Result, Is.EqualTo(DialogueResult.Replaced));
+            yield return Until(() => !View.IsTyping, "replacement typing");
+            Assert.That(text.text, Is.EqualTo("Fresh"));
+            Assert.That(events, Is.EqualTo(new[] { "replace" }));
+            controller.Submit();
+            Assert.That(replacement.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [UnityTest]
+        public IEnumerator PanelLossInterruptsPendingWait()
+        {
+            var run = controller.StartLine(Line("One[wait]Two"));
+            controller.Submit();
+            Panel.enabled = false;
+            yield return Until(() => run.IsCompleted, "disabled panel");
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Interrupted));
+        }
+
+        [Test]
         public void SubmitCompletesPageThenAdvancesPageThenLine()
         {
             Start(Line("First[page]Second"), Line("Third"));
