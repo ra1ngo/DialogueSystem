@@ -1,0 +1,11 @@
+{
+    "name": "DialogueSystem.Tests.PlayMode",
+    "references": [
+        "DialogueSystem.Runtime"
+    ],
+    "includePlatforms": [],
+    "optionalUnityReferences": [
+        "TestAssemblies"
+    ],
+    "autoReferenced": false
+}
