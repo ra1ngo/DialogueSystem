@@ -35,6 +35,8 @@ namespace DialogueSystem
 
         public bool IsBootstrapped { get; private set; }
 
+        internal event Action PlaybackInterrupted;
+
         public event Action<string>
             TextEventTriggered;
 
@@ -87,8 +89,11 @@ namespace DialogueSystem
         private void OnDisable()
         {
             UnregisterGeometryCallback();
+            if (dialogueRoot?.panel != null && gameObject.activeInHierarchy)
+                Hide();
 
             IsBootstrapped = false;
+            PlaybackInterrupted?.Invoke();
 
             if (panelRenderer != null)
             {
@@ -102,6 +107,12 @@ namespace DialogueSystem
 
         private void Update()
         {
+            if (IsBootstrapped && (!panelRenderer || !panelRenderer.enabled || dialogueRoot.panel == null))
+            {
+                IsBootstrapped = false;
+                PlaybackInterrupted?.Invoke();
+                DisposeTextSystems();
+            }
             richRenderer?.UpdateEffects(
                 Time.unscaledTime
             );
@@ -113,6 +124,7 @@ namespace DialogueSystem
     )
         {
             IsBootstrapped = false;
+            PlaybackInterrupted?.Invoke();
 
 
             UnregisterGeometryCallback();

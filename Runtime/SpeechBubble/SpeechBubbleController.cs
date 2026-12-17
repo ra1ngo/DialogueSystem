@@ -14,9 +14,11 @@ namespace DialogueSystem.SpeechBubble
         private readonly SpeechBubbleModel model = new();
         private VisualElement parent;
         private SpeechBubbleView view;
+        private DialogueHandle active;
 
         public void Configure(SpeechBubbleAnchor source, Camera camera, PanelRenderer panel, VisualTreeAsset template)
         {
+            Finish(DialogueResult.Interrupted, hide: false);
             Detach();
             anchor = source;
             targetCamera = camera;
@@ -51,22 +53,31 @@ namespace DialogueSystem.SpeechBubble
 
         private void OnDisable()
         {
-            model.IsVisible = false;
-            model.RemainingTime = 0f;
+            Finish(DialogueResult.Interrupted, hide: false);
             Detach();
         }
 
-        public void Show(string richText, float? time = null)
+        public DialogueHandle Show(string richText, float? time = null)
         {
+            if (!isActiveAndEnabled) return new DialogueHandle(DialogueResult.Interrupted);
             if (!anchor || !targetCamera || !panelRenderer || !viewAsset)
             {
                 Debug.LogError("SpeechBubble requires an anchor, camera, PanelRenderer and view template.", this);
-                return;
+                return new DialogueHandle(DialogueResult.Interrupted);
             }
+            Finish(DialogueResult.Replaced, hide: false);
+            var handle = new DialogueHandle(Hide);
+            active = handle;
             model.RichText = richText;
             model.RemainingTime = time ?? defaultTime;
             model.IsVisible = true;
-            Present();
+            try { Present(); }
+            catch
+            {
+                Finish(DialogueResult.Interrupted);
+                throw;
+            }
+            return handle;
         }
 
         private void Present()
@@ -78,19 +89,32 @@ namespace DialogueSystem.SpeechBubble
             view.Show();
         }
 
-        public void Hide()
+        public void Hide() => Finish(DialogueResult.Cancelled);
+
+        private void Finish(DialogueResult result, bool hide = true)
         {
+            if (active == null) return;
+            active.Finish(result);
+            active = null;
             model.IsVisible = false;
             model.RemainingTime = 0f;
-            view?.Hide();
+            if (hide) view?.Hide();
         }
 
         private void LateUpdate()
         {
-            if (!model.IsVisible || view == null) return;
+            if (active == null) return;
+            if (!anchor || !targetCamera || !panelRenderer || !panelRenderer.enabled ||
+                !panelRenderer.gameObject.activeInHierarchy ||
+                (parent != null && parent.panel == null))
+            {
+                Finish(DialogueResult.Interrupted);
+                return;
+            }
+            if (view == null) return;
             if (UpdatePosition()) view.UpdateEffects(Time.unscaledTime);
             model.RemainingTime -= Time.deltaTime;
-            if (model.RemainingTime <= 0f) Hide();
+            if (model.RemainingTime <= 0f) Finish(DialogueResult.Completed);
         }
 
         private bool UpdatePosition()

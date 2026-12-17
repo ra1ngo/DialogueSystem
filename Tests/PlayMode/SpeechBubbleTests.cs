@@ -50,6 +50,72 @@ namespace DialogueSystem.Tests
         }
 
         [UnityTest]
+        public IEnumerator TimerCompletesAndReleasesCoroutine()
+        {
+            var run = bubble.Show("Short", .1f);
+            Assert.That(run.Result, Is.Null);
+            bool resumed = false;
+            IEnumerator Wait()
+            {
+                yield return run;
+                resumed = true;
+            }
+            View.StartCoroutine(Wait());
+            yield return Until(() => resumed, "bubble expiry");
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+            run.Cancel();
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [Test]
+        public void ReplacementAndCancellationAreLocalToOneSpeaker()
+        {
+            var other = Create(.7f);
+            var parallel = other.Show("Other", 30);
+            var old = bubble.Show("Old", 30);
+            var next = bubble.Show("Next", 30);
+            old.Cancel();
+            Assert.That(old.Result, Is.EqualTo(DialogueResult.Replaced));
+            Assert.That(next.IsCompleted, Is.False);
+            next.Cancel();
+            Assert.That(next.Result, Is.EqualTo(DialogueResult.Cancelled));
+            Assert.That(parallel.Result, Is.Null);
+            other.Hide();
+            Assert.That(parallel.Result, Is.EqualTo(DialogueResult.Cancelled));
+        }
+
+        [Test]
+        public void DisableAndReconfigurationInterruptActiveBubble()
+        {
+            var run = bubble.Show("Old", 30);
+            bubble.enabled = false;
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Interrupted));
+            Assert.That(bubble.Show("Disabled").Result, Is.EqualTo(DialogueResult.Interrupted));
+            bubble.enabled = true;
+            var current = bubble.Show("Active", 30);
+            bubble.Configure(bubble.GetComponent<SpeechBubbleAnchor>(), camera, Panel, template);
+            Assert.That(current.Result, Is.EqualTo(DialogueResult.Interrupted));
+        }
+
+        [UnityTest]
+        public IEnumerator DestroySpeakerInterruptsLongTimer()
+        {
+            var run = bubble.Show("Old", 30);
+            Object.Destroy(bubble.gameObject);
+            yield return null;
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Interrupted));
+        }
+
+        [UnityTest]
+        public IEnumerator LosingCameraInterruptsRatherThanCompletes()
+        {
+            var run = bubble.Show("Old", 30);
+            Object.Destroy(camera.gameObject);
+            yield return Until(() => run.IsCompleted, "lost camera");
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Interrupted));
+        }
+
+        [UnityTest]
         public IEnumerator ConcurrentSpeakersAndDialogueDoNotReplaceOneAnother()
         {
             View.Show();

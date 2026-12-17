@@ -17,6 +17,8 @@ namespace DialogueSystem.Text
             tokens;
 
         private Coroutine coroutine;
+        // A text event may synchronously cancel or replace the current playback.
+        private int generation;
 
         private int currentTokenIndex;
         private int currentCharacterIndex;
@@ -107,12 +109,17 @@ namespace DialogueSystem.Text
                 TextTypewriterState.Typing
             );
 
-            coroutine =
-                coroutineOwner.StartCoroutine(
-                    TypeFromCurrentPosition()
-                );
+            ResumeTyping();
         }
 
+
+        private void ResumeTyping()
+        {
+            int run = generation;
+            var started = coroutineOwner.StartCoroutine(TypeFromCurrentPosition());
+            // StartCoroutine executes through the first yield before returning.
+            if (generation == run && IsTyping) coroutine = started;
+        }
 
         public void Complete()
         {
@@ -125,6 +132,7 @@ namespace DialogueSystem.Text
             }
 
             StopCoroutine();
+            int run = generation;
 
             for (
                 int i = currentTokenIndex;
@@ -171,9 +179,8 @@ namespace DialogueSystem.Text
                     continue;
                 }
 
-                ApplyCommandWhileSkipping(
-                    token
-                );
+                ApplyCommandWhileSkipping(token);
+                if (generation != run) return;
             }
 
             currentTokenIndex =
@@ -208,15 +215,13 @@ namespace DialogueSystem.Text
                 TextTypewriterState.Typing
             );
 
-            coroutine =
-                coroutineOwner.StartCoroutine(
-                    TypeFromCurrentPosition()
-                );
+            ResumeTyping();
         }
 
 
         public void Stop()
         {
+            generation++;
             StopCoroutine();
 
             tokens = null;
@@ -231,6 +236,7 @@ namespace DialogueSystem.Text
 
         private IEnumerator TypeFromCurrentPosition()
         {
+            int run = generation;
             while (
                 currentTokenIndex <
                 tokens.Count
@@ -286,10 +292,8 @@ namespace DialogueSystem.Text
                 }
 
 
-                ApplyCommand(
-                    token
-                );
-
+                ApplyCommand(token);
+                if (generation != run) yield break;
                 currentTokenIndex++;
             }
 

@@ -5,7 +5,7 @@ Targets **Unity 6000.5.6f1** and the existing UI Toolkit implementation. No olde
 
 ## Package
 
-- UPM name: `com.ra1ngo.dialogue-system`, version `0.1.0`.
+- UPM name: `com.ra1ngo.dialogue-system`, version `0.2.0`.
 - One runtime assembly: `DialogueSystem.Runtime`.
 - Dialogue API namespace: `DialogueSystem`.
 - Shared text API namespace: `DialogueSystem.Text`.
@@ -52,9 +52,36 @@ dialogue.StartDialogue(new DialogueSystem.Dialogue
 // dialogue.EndDialogue(); // Explicitly hide and stop playback.
 ```
 
-6. Dispose the controller when its owner ends. As in the source, `Dispose()` only removes subscriptions; it does not close the UI. If the application needs to close it during teardown, it must call `EndDialogue()` explicitly before `Dispose()`.
+6. Dispose the controller when its owner ends. Disposal interrupts an active run, hides a live view and releases subscriptions. Start a new controller for a new owner.
 
-The application owns player blocking, action maps, movement, scene lifetime and restoration of gameplay. The package supplies **no completion event/result or public active-session state** in V1; that limitation is intentionally retained, not replaced with inference from UI visibility or text events. Call `Submit()` for normal progression: the retained concrete `Next()` method advances a whole line directly and bypasses the current page/wait handling.
+## Completion API (0.2.0)
+
+Use one controller per view. All calls run on the Unity main thread. `StartLine(DialogueLine)` plays one localized line including every page. `StartDialogue(Dialogue)` plays a sequence with one handle for the whole run. Each independent speech bubble returns its own handle from `Show`.
+
+```csharp
+IEnumerator Play(IDialogueSystem dialogue, DialogueLine line, SpeechBubbleController bubble)
+{
+    var run = dialogue.StartLine(line);
+    yield return run;
+    if (run.Result != DialogueResult.Completed) yield break;
+
+    var reply = bubble.Show("Thanks!", 2f);
+    yield return reply;
+}
+```
+
+Import `System.Collections`, `DialogueSystem` and `DialogueSystem.SpeechBubble`. Forward Submit/Cancel from the application while the coroutine waits. `Result` is nullable and remains null until the run ends. `IsCompleted` means the run ended for **any** reason. Check the result before granting rewards. Calling `handle.Cancel()` after termination has no effect.
+
+| Result | Trigger |
+| --- | --- |
+| Completed | Submit after the final revealed page, advancing beyond the last line via Next, an empty sequence, or bubble timer expiry |
+| Cancelled | Handle cancellation, controller Cancel or EndDialogue, or bubble Hide |
+| Replaced | Another run starts on the same controller |
+| Interrupted | Controller disposal, loss of the dialogue view or panel, a dialogue UI reload, bubble disable, reconfiguration or loss of its camera or anchor |
+
+Finishing typing, crossing a page, continuing a wait and receiving a text event do not complete a run. The concrete `Next()` bypasses remaining waits and pages of a line. Offscreen bubbles keep their timers. A bubble can rebuild its visual tree on UI reload. A missing line or unready dialogue view returns an interrupted handle. Starting after controller disposal throws `ObjectDisposedException`.
+
+**Migration from 0.1.0.** Existing calls can ignore return values. Update custom implementations of `IDialogueSystem` to implement StartLine and return DialogueHandle from StartDialogue. Recompile consumers. Replace method groups bound to void delegates with lambdas that discard the result. The application still owns input, movement, scene lifetime and orchestration.
 
 ## Included behavior
 
