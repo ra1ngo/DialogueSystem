@@ -1,6 +1,6 @@
 {
   "name": "com.ra1ngo.dialogue-system",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "0BSD",
   "displayName": "Dialogue System",
   "description": "UI Toolkit dialogue playback, world-anchored speech bubbles and reusable rich text, pagination and typewriter runtime.",

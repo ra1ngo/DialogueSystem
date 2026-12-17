@@ -5,6 +5,7 @@ using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
 
@@ -46,6 +47,217 @@ namespace DialogueSystem.Tests
 
         private void Start(params DialogueLine[] lines) =>
             controller.StartDialogue(new Dialogue { lines = lines });
+
+        [UnityTest]
+        public IEnumerator FirstActivationStartsAPendingSequenceExactlyOnce()
+        {
+            var holder = new GameObject("Inactive dialogue owner");
+            holder.transform.SetParent(Host.transform);
+            holder.SetActive(false);
+            var instance = Object.Instantiate(Load<GameObject>("Dialogue/UI/DialogueUI.prefab"), holder.transform);
+            var view = instance.GetComponent<DialogueView>();
+            Assert.That(view.IsBootstrapped, Is.False);
+            using var early = new DialogueController(view, new Localization(), new DialoguePresentationResolver(
+                Load<DialoguePresentationSettings>("Dialogue/Settings/DialoguePresentations.asset")));
+            var received = new List<string>();
+            view.TextEventTriggered += received.Add;
+            var run = early.StartDialogue(new Dialogue {
+                lines = new[] { Line("[event=started]First"), Line("Second", "system") }
+            });
+            early.Submit();
+            Assert.That(run.IsCompleted, Is.False);
+            Assert.That(received, Is.Empty);
+            holder.SetActive(true);
+            yield return Until(() => view.IsBootstrapped && received.Count > 0, "first layout");
+            if (view.IsTyping) early.Submit();
+            early.Submit();
+            Assert.That(run.Result, Is.Null);
+            early.Submit();
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+            Assert.That(received, Is.EqualTo(new[] { "started" }));
+            view.TextEventTriggered -= received.Add;
+        }
+
+        [UnityTest]
+        public IEnumerator PendingRunCanBeReplacedAndCancelledBeforeLayout()
+        {
+            View.enabled = false;
+            var first = controller.StartLine(Line("First[event=stale]"));
+            var second = controller.StartDialogue(new Dialogue { lines = new[] { Line("Second") } });
+            Assert.That(first.Result, Is.EqualTo(DialogueResult.Replaced));
+            first.Cancel();
+            Assert.That(second.IsCompleted, Is.False);
+            second.Cancel();
+            Assert.That(second.Result, Is.EqualTo(DialogueResult.Cancelled));
+            View.enabled = true;
+            yield return Until(() => View.IsBootstrapped, "panel restored");
+            Assert.That(Root.Q("dialogue-root").visible, Is.False);
+            Assert.That(events, Is.Empty);
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyDisabledViewInterruptsPendingRun()
+        {
+            View.enabled = false;
+            var pending = controller.StartLine(Line("Pending"));
+            Object.Destroy(Host);
+            yield return null;
+            Assert.That(pending.Result, Is.EqualTo(DialogueResult.Interrupted));
+        }
+
+        [UnityTest]
+        public IEnumerator SceneUnloadOnlyInterruptsTheViewOwnedByThatScene()
+        {
+            var scene = SceneManager.CreateScene("Temporary Dialogue Scene");
+            var other = Object.Instantiate(Load<GameObject>("Dialogue/UI/DialogueUI.prefab"));
+            SceneManager.MoveGameObjectToScene(other, scene);
+            var otherView = other.GetComponent<DialogueView>();
+            using var local = new DialogueController(otherView, new Localization(), new DialoguePresentationResolver(
+                Load<DialoguePresentationSettings>("Dialogue/Settings/DialoguePresentations.asset")));
+            var survivor = controller.StartLine(Line("Keep", "system"));
+            var transient = local.StartLine(Line("Unload", "system"));
+            yield return Until(() => otherView.IsBootstrapped, "second panel");
+            Assert.That(transient.Result, Is.Null);
+            Assert.That(survivor.Result, Is.Null);
+            yield return SceneManager.UnloadSceneAsync(scene);
+            Assert.That(transient.Result, Is.EqualTo(DialogueResult.Interrupted));
+            Assert.That(survivor.Result, Is.Null);
+            controller.Submit();
+            Assert.That(survivor.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        private IEnumerator Resize(int width, int height)
+        {
+            var viewport = Root.Q("dialogue-text-viewport");
+            viewport.style.width = width;
+            viewport.style.height = height;
+            yield return Until(() => Mathf.Abs(viewport.contentRect.width - width) < 1 &&
+                Mathf.Abs(viewport.contentRect.height - height) < 1, "viewport resize");
+            yield return null;
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator ReflowKeepsWaitAndEventsAcrossSoftAndHardPageBreaks()
+        {
+            yield return Resize(650, 150);
+            var words = Enumerable.Range(0, 24).Select(i => $"w{i:D2}").ToArray();
+            var run = controller.StartLine(Line("A[event=before][wait] " + string.Join(" ", words) +
+                "[event=after][page]End[event=end]"));
+            controller.Submit();
+            Assert.That(View.IsWaiting, Is.True);
+            yield return Resize(190, 70);
+            yield return Resize(260, 80);
+            Assert.That(View.IsWaiting, Is.True);
+            Assert.That(text.text.Trim(), Is.EqualTo("A"));
+            Assert.That(events, Is.EqualTo(new[] { "before" }));
+            controller.Submit();
+            var seen = new List<string>();
+            for (int i = 0; i < 40 && !run.IsCompleted; i++)
+            {
+                if (View.IsTyping) controller.Submit();
+                Assert.That(View.IsWaiting, Is.False);
+                Assert.That(View.CanFitText(text.text), Is.True);
+                seen.AddRange(text.text.Split(' ', System.StringSplitOptions.RemoveEmptyEntries));
+                if (i == 0) yield return Resize(530, 90);
+                controller.Submit();
+            }
+            Assert.That(seen, Is.EqualTo(new[] { "A" }.Concat(words).Append("End")));
+            Assert.That(events, Is.EqualTo(new[] { "before", "after", "end" }));
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [UnityTest]
+        public IEnumerator ReflowDoesNotRestartTimedPauseOrDuplicateEvents()
+        {
+            var run = controller.StartLine(Line("[event=first][pause=0.7]Done[event=second]"));
+            Assert.That(events, Is.EqualTo(new[] { "first" }));
+            yield return Resize(310, 100);
+            yield return Resize(410, 100);
+            yield return Until(() => !View.IsTyping, "pause and typing");
+            Assert.That(events, Is.EqualTo(new[] { "first", "second" }));
+            Assert.That(text.text, Is.EqualTo("Done"));
+            controller.Submit();
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [UnityTest]
+        public IEnumerator InFlightResizePreservesPrintedPrefixAndRichText()
+        {
+            var run = controller.StartLine(Line("[event=once][format=b][speed=1]Alphabet[/speed][/format] tail"));
+            yield return Until(() => text.text.Contains("A"), "first glyph");
+            yield return Resize(280, 90);
+            Assert.That(View.IsTyping, Is.True);
+            Assert.That(text.text, Does.Contain("<b>A"));
+            controller.Submit();
+            Assert.That(text.text, Does.Contain("Alphabet").And.Contain("tail"));
+            Assert.That(events, Is.EqualTo(new[] { "once" }));
+            controller.Submit();
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [UnityTest]
+        public IEnumerator CompletedPageDoesNotAdvanceOrReplayCommandsOnResize()
+        {
+            var run = controller.StartLine(Line("Read[event=one][page]Next[event=two]"));
+            controller.Submit();
+            yield return Resize(240, 80);
+            yield return Resize(540, 140);
+            Assert.That(text.text, Is.EqualTo("Read"));
+            Assert.That(events, Is.EqualTo(new[] { "one" }));
+            Assert.That(View.IsTyping || run.IsCompleted, Is.False);
+            controller.Submit();
+            controller.Submit();
+            Assert.That(text.text, Is.EqualTo("Next"));
+            Assert.That(events, Is.EqualTo(new[] { "one", "two" }));
+        }
+
+        [UnityTest]
+        public IEnumerator NarrowingARevealedPageKeepsEveryWordWithoutReplayingEvents()
+        {
+            yield return Resize(700, 180);
+            var words = Enumerable.Range(0, 18).Select(i => $"word{i:D2}").ToArray();
+            var run = controller.StartLine(Line("[event=show]" + string.Join(" ", words) +
+                "[event=shown][page]End[event=close]"));
+            controller.Submit();
+            Assert.That(events, Is.EqualTo(new[] { "show", "shown" }));
+            yield return Resize(220, 75);
+            var seen = new List<string>();
+            int fragments = 0;
+            while (!View.IsTyping && !run.IsCompleted && fragments < 24)
+            {
+                Assert.That(View.CanFitText(text.text), Is.True);
+                seen.AddRange(text.text.Split(' ', System.StringSplitOptions.RemoveEmptyEntries));
+                controller.Submit();
+                if (++fragments == 1) yield return Resize(410, 110);
+            }
+            Assert.That(fragments, Is.GreaterThan(1));
+            Assert.That(seen, Is.EqualTo(words));
+            Assert.That(View.IsTyping, Is.True);
+            controller.Submit();
+            controller.Submit();
+            Assert.That(events, Is.EqualTo(new[] { "show", "shown", "close" }));
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+        }
+
+        [UnityTest]
+        public IEnumerator WideningRestoresSoftWrapSeparatorsAndRetainsHardBreaks()
+        {
+            yield return Resize(165, 44);
+            var run = controller.StartLine(Line("A[wait] Longword[event=join] Moretext\nLast[page]End"));
+            controller.Submit();
+            Assert.That(View.IsWaiting, Is.True);
+            yield return Resize(670, 160);
+            controller.Submit();
+            if (View.IsTyping) controller.Submit();
+            Assert.That(text.text, Is.EqualTo("A Longword Moretext\nLast"));
+            Assert.That(events, Is.EqualTo(new[] { "join" }));
+            controller.Submit();
+            controller.Submit();
+            Assert.That(text.text, Is.EqualTo("End"));
+            controller.Submit();
+            Assert.That(run.Result, Is.EqualTo(DialogueResult.Completed));
+        }
 
         [Test]
         public void LineWaitAndPagesKeepTheSamePendingResultUntilLastSubmit()
@@ -138,10 +350,13 @@ namespace DialogueSystem.Tests
             var old = controller.StartLine(Line("Old"));
             View.enabled = false;
             Assert.That(old.Result, Is.EqualTo(DialogueResult.Interrupted));
-            Assert.That(controller.StartLine(Line("Unavailable")).Result, Is.EqualTo(DialogueResult.Interrupted));
+            var current = controller.StartLine(Line("New", "system"));
+            Assert.That(current.Result, Is.Null);
+            controller.Submit();
+            controller.Next();
             View.enabled = true;
             yield return Until(() => View.IsBootstrapped, "re-enabled view");
-            var current = controller.StartLine(Line("New", "system"));
+            Assert.That(Root.Q<Label>("dialogue-text").text, Is.EqualTo("New"));
             old.Cancel();
             controller.Submit();
             Assert.That(current.Result, Is.EqualTo(DialogueResult.Completed));

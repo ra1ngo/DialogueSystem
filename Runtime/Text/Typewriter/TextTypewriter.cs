@@ -23,6 +23,21 @@ namespace DialogueSystem.Text
         private int currentTokenIndex;
         private int currentCharacterIndex;
         private int visibleCharacters;
+        private float pauseUntil;
+        internal int VisibleCharacters => visibleCharacters;
+        internal float PauseUntil => pauseUntil;
+
+        // Wait is consumed here too: the restored state itself holds that barrier.
+        internal int ConsumedCommands
+        {
+            get
+            {
+                int count = IsWaiting && !restoredWait ? 1 : 0;
+                for (int i = 0; i < currentTokenIndex; i++)
+                    if (tokens[i] is PauseTextCommand or EventTextCommand or WaitTextCommand) count++;
+                return count;
+            }
+        }
 
         private float currentSpeed;
 
@@ -113,6 +128,47 @@ namespace DialogueSystem.Text
         }
 
 
+        // The paginator removed executed one-shot commands. Rebuild only formatting
+        // state before the cursor, without running callbacks or typing old text.
+        internal void Restore(IReadOnlyList<TextTypewriterToken> page, int revealed, bool waiting, float deadline)
+        {
+            Stop();
+            tokens = page;
+            while (revealed > 0 && currentTokenIndex < page.Count)
+            {
+                var token = page[currentTokenIndex];
+                if (token is TextTypewriterTextToken text)
+                {
+                    int take = Mathf.Min(revealed, text.Text.Length);
+                    visibleCharacters += take;
+                    revealed -= take;
+                    if (take < text.Text.Length)
+                    {
+                        currentCharacterIndex = take;
+                        break;
+                    }
+                }
+                else if (token is PushSpeedTextCommand or PopSpeedTextCommand or
+                         PushInstantTextCommand or PopInstantTextCommand)
+                    ApplyCommand(token);
+                else break;
+                currentTokenIndex++;
+            }
+            renderer.RenderVisible(visibleCharacters);
+            if (waiting)
+            {
+                // Continue advances past the wait, which was removed from the page.
+                restoredWait = true;
+                SetState(TextTypewriterState.Waiting);
+                return;
+            }
+            pauseUntil = deadline;
+            SetState(TextTypewriterState.Typing);
+            ResumeTyping();
+        }
+
+        private bool restoredWait;
+
         private void ResumeTyping()
         {
             int run = generation;
@@ -132,6 +188,7 @@ namespace DialogueSystem.Text
             }
 
             StopCoroutine();
+            pauseUntil = 0;
             int run = generation;
 
             for (
@@ -208,8 +265,12 @@ namespace DialogueSystem.Text
                 return;
             }
 
-            currentTokenIndex++;
-            currentCharacterIndex = 0;
+            if (!restoredWait)
+            {
+                currentTokenIndex++;
+                currentCharacterIndex = 0;
+            }
+            restoredWait = false;
 
             SetState(
                 TextTypewriterState.Typing
@@ -237,6 +298,9 @@ namespace DialogueSystem.Text
         private IEnumerator TypeFromCurrentPosition()
         {
             int run = generation;
+            if (pauseUntil > Time.unscaledTime)
+                yield return new WaitForSecondsRealtime(pauseUntil - Time.unscaledTime);
+            pauseUntil = 0;
             while (
                 currentTokenIndex <
                 tokens.Count
@@ -270,10 +334,9 @@ namespace DialogueSystem.Text
 
                     if (pause.Duration > 0f)
                     {
-                        yield return
-                            new WaitForSecondsRealtime(
-                                pause.Duration
-                            );
+                        pauseUntil = Time.unscaledTime + pause.Duration;
+                        yield return new WaitForSecondsRealtime(pause.Duration);
+                        pauseUntil = 0;
                     }
 
                     continue;
@@ -478,6 +541,8 @@ namespace DialogueSystem.Text
             currentTokenIndex = 0;
             currentCharacterIndex = 0;
             visibleCharacters = 0;
+            restoredWait = false;
+            pauseUntil = 0;
 
             currentSpeed =
                 defaultCharactersPerSecond;

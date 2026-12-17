@@ -45,8 +45,11 @@ namespace DialogueSystem
         public static string[] Paginate(
             string source,
             Func<string, bool> canFit
-        )
+        ) => Paginate(source, canFit, null);
+
+        internal static string[] Paginate(string source, Func<string, bool> canFit, Dictionary<int, string> boundaries)
         {
+            boundaries?.Clear();
             if (string.IsNullOrEmpty(source))
             {
                 return new[]
@@ -112,7 +115,7 @@ namespace DialogueSystem
                             activeScopes,
                             pendingCommands,
                             pendingWhitespace,
-                            ref pageHasText
+                            boundaries, ref pageHasText
                         );
                     }
 
@@ -160,6 +163,7 @@ namespace DialogueSystem
                         activeScopes,
                         force: true
                     );
+                    if (boundaries != null) boundaries[pages.Count - 1] = "[page]";
 
 
                     StartNewPage(
@@ -323,7 +327,7 @@ namespace DialogueSystem
             List<TextToken> activeScopes,
             List<TextToken> pendingCommands,
             StringBuilder pendingWhitespace,
-            ref bool pageHasText
+            Dictionary<int, string> boundaries, ref bool pageHasText
         )
         {
             /*
@@ -413,6 +417,7 @@ namespace DialogueSystem
                     activeScopes,
                     force: false
                 );
+                if (boundaries != null) boundaries[pages.Count - 1] = text;
 
 
                 StartNewPage(
@@ -498,6 +503,8 @@ namespace DialogueSystem
                 activeScopes,
                 force: false
             );
+            if (boundaries != null && pendingWhitespace.Length > 0)
+                boundaries[pages.Count - 1] = pendingWhitespace.ToString();
 
 
             StartNewPage(
@@ -770,7 +777,7 @@ namespace DialogueSystem
          * Обратно собираем TextToken
          * в наш DSL.
          */
-        private static void AppendToken(
+        internal static void AppendToken(
             StringBuilder builder,
             TextToken token
         )
