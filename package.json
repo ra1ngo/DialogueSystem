@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "0BSD",
   "displayName": "Dialogue System",
-  "description": "UI Toolkit dialogue playback and reusable rich text, pagination and typewriter runtime. Extraction V1 baseline.",
+  "description": "UI Toolkit dialogue playback, world-anchored speech bubbles and reusable rich text, pagination and typewriter runtime.",
   "unity": "6000.5",
   "unityRelease": "6f1",
   "dependencies": {
