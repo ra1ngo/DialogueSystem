@@ -12,7 +12,7 @@ Targets **Unity 6000.5.6f1** and the existing UI Toolkit implementation. No olde
 - Required built-in module: `com.unity.modules.uielements` (`1.0.0`).
 - No required Input System, VContainer, Unity Localization, Addressables or external orchestration framework.
 
-Install through Unity Package Manager using this repository's Git URL (pin a reviewed tag/commit or branch), or select its `package.json` as a local package. Installing into the separate Sandbox is outside this iteration.
+Install through Unity Package Manager using this repository's Git URL (pin a reviewed tag/commit or branch), or select its `package.json` as a local package. For development, clone [DialogueSystemSandbox](https://github.com/ra1ngo/DialogueSystemSandbox) beside this repository. Keep the package folder named `DialogueSystem`. Open the Sandbox project in Unity and run `Assets/DialogueSystemSandbox/Scenes/DialogueBasic.unity`.
 
 ## Compose in the consuming application
 
@@ -68,7 +68,7 @@ The view relies on the exact UXML element names and its serialized timing asset.
 
 Source algorithms were preserved; game input and localization boundaries were detached. Extracted scripts/assets have fresh GUIDs, with serialized references remapped inside the package. This is not an automatic migration of existing game scenes or serialized type identities.
 
-See `Documentation~/extraction-v1.md` for source comparison, validation and known behavior differences, and `Documentation~/deferred.md` for deliberately deferred issues. `audit.md` is the unchanged historical audit. No scenes, tests, SpeechBubble feature or game content are included in V1.
+See `Documentation~/extraction-v1.md` for source comparison, validation and known behavior differences, and `Documentation~/deferred.md` for deliberately deferred issues. The [original audit](Documentation~/History/init.md) was archived unchanged from `audit.md`. No scenes, tests, SpeechBubble feature or game content are included in V1.
 
 ## Validation
 

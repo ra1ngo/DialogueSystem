@@ -1,1 +1,7 @@
 .validation~/
+
+# Local extraction task notes and generated Unity metadata
+/instruction-dialogue-system-audit.md
+/instruction-dialogue-system-audit.md.meta
+/instruction-dialogue-system-extraction-v1.md
+/instruction-dialogue-system-extraction-v1.md.meta

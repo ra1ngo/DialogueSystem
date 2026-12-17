@@ -11,7 +11,7 @@
 - Shared mutable `TextRichEffectRegistry.Default` and extension ownership.
 - Null-safety, malformed data and missing keys; no broad defensive-code changes in this extraction.
 - Automated tests for pagination/markup/typewriter and controller lifecycle.
-- Sandbox package import, sample scenes, physical input/localization adapters and visual verification.
+- Expand coverage beyond the [validated Sandbox demo](sandbox-v1.md). The existing scene uses Sandbox-only keyboard input and in-memory localization.
 - Unity version compatibility beyond 6000.5.6f1, especially PanelRenderer and glyph-processing APIs.
 - Existing pagination edge cases, including oversized words and one-shot commands near page boundaries, remain unchanged.
 - Existing commented legacy code and obsolete serialized timing fields remain unchanged.
