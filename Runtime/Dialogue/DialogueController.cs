@@ -14,10 +14,13 @@ namespace DialogueSystem
         private DialogueLine[] lines;
         private int currentLineIndex;
         private DialogueHandle active;
+        private DialogueLine pending;
+        private readonly System.Collections.Generic.Dictionary<int, string> boundaries = new();
         private bool disposed;
 
         private string[] currentPages;
         private int currentPageIndex;
+        private int revealedPages;
         private DialoguePresentation currentPresentation;
         private readonly IDialogueLocalization localization;
 
@@ -40,6 +43,8 @@ namespace DialogueSystem
                 presentationResolver;
 
 
+            dialogueView.Ready += StartPending;
+            dialogueView.ViewportResized += Reflow;
             dialogueView.PlaybackInterrupted += Interrupt;
             dialogueView.TextEventTriggered +=
                 OnTextEventTriggered;
@@ -50,6 +55,8 @@ namespace DialogueSystem
         {
             if (disposed) return;
             disposed = true;
+            dialogueView.Ready -= StartPending;
+            dialogueView.ViewportResized -= Reflow;
             dialogueView.PlaybackInterrupted -= Interrupt;
             Finish(DialogueResult.Interrupted);
             dialogueView.TextEventTriggered -=
@@ -71,7 +78,7 @@ namespace DialogueSystem
 
         public void Submit()
         {
-            if (active == null)
+            if (active == null || pending != null)
                 return;
 
             if (dialogueView.IsWaiting)
@@ -125,6 +132,7 @@ namespace DialogueSystem
             if (active == null) return;
             active.Finish(result);
             active = null;
+            pending = null;
             lines = null;
             currentPages = null;
             if (hide && dialogueView && dialogueView.IsBootstrapped)
@@ -150,7 +158,7 @@ namespace DialogueSystem
         private DialogueHandle Begin(DialogueLine first, DialogueLine[] sequence)
         {
             if (disposed) throw new ObjectDisposedException(nameof(DialogueController));
-            if (first == null || !dialogueView || !dialogueView.IsBootstrapped)
+            if (first == null || !dialogueView)
                 return new DialogueHandle(DialogueResult.Interrupted);
 
             Finish(DialogueResult.Replaced);
@@ -158,14 +166,23 @@ namespace DialogueSystem
             active = handle;
             lines = sequence;
             currentLineIndex = 0;
+            pending = first;
+            if (dialogueView.IsBootstrapped) StartPending();
+            return handle;
+        }
+
+        private void StartPending()
+        {
+            if (pending == null) return;
+            var first = pending;
+            pending = null;
             dialogueView.Show();
             ShowLine(first);
-            return handle;
         }
 
         public void Next()
         {
-            if (active == null) return;
+            if (active == null || pending != null) return;
             if (lines == null || ++currentLineIndex >= lines.Length)
             {
                 Finish(DialogueResult.Completed);
@@ -226,13 +243,46 @@ namespace DialogueSystem
             currentPages =
                 DialoguePaginator.Paginate(
                     text,
-                    dialogueView.CanFitText
+                    dialogueView.CanFitText, boundaries
                 );
 
-            currentPageIndex =
-                0;
+            revealedPages = 0;
+            currentPageIndex = 0;
 
             ShowCurrentPage();
+        }
+
+        private void Reflow()
+        {
+            if (active == null || pending != null || currentPages == null) return;
+
+            var page = currentPages[currentPageIndex];
+            if (!dialogueView.IsTyping && !dialogueView.IsWaiting)
+            {
+                // Split the fully displayed page without replaying its commands.
+                // Already acknowledged pages are never reintroduced.
+                currentPages = DialogueReflow.Revealed(currentPages, currentPageIndex,
+                    Math.Max(currentPageIndex + 1, revealedPages), boundaries,
+                    dialogueView.CanFitText, out revealedPages);
+                currentPageIndex = 0;
+                ShowCurrentPage();
+                return;
+            }
+
+            revealedPages = 0;
+            int cursor = DialogueReflow.CountRevealed(page, dialogueView.Revealed);
+            currentPages = DialogueReflow.Remaining(currentPages, currentPageIndex,
+                boundaries, dialogueView.CanFitText, dialogueView.ConsumedCommands);
+            currentPageIndex = 0;
+            while (HasNextPage() && DialogueReflow.CanMerge(boundaries, currentPageIndex))
+            {
+                int count = DialogueReflow.CountRevealed(currentPages[currentPageIndex], int.MaxValue);
+                if (cursor <= count) break;
+                cursor -= count;
+                currentPageIndex++;
+            }
+            var resized = currentPages[currentPageIndex];
+            dialogueView.RestorePage(resized, DialogueReflow.CharacterOffset(resized, cursor));
         }
 
         private void ShowCurrentPage()
@@ -251,6 +301,11 @@ namespace DialogueSystem
                     currentPageIndex
                 ];
 
+            if (currentPageIndex < revealedPages)
+            {
+                dialogueView.ShowTextInstant(text);
+                return;
+            }
             switch (currentPresentation.Typing)
             {
                 case DialogueTypingMode.Typewriter:

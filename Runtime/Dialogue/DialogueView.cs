@@ -36,6 +36,10 @@ namespace DialogueSystem
         public bool IsBootstrapped { get; private set; }
 
         internal event Action PlaybackInterrupted;
+        internal event Action Ready;
+        internal event Action ViewportResized;
+        private Vector2 viewportSize;
+        private bool layoutChanged;
 
         public event Action<string>
             TextEventTriggered;
@@ -105,28 +109,37 @@ namespace DialogueSystem
             DisposeTextSystems();
         }
 
+        private void OnDestroy()
+        {
+            // A request can arrive while this view is disabled.
+            PlaybackInterrupted?.Invoke();
+        }
+
         private void Update()
         {
             if (IsBootstrapped && (!panelRenderer || !panelRenderer.enabled || dialogueRoot.panel == null))
             {
                 IsBootstrapped = false;
+                UnregisterGeometryCallback();
                 PlaybackInterrupted?.Invoke();
                 DisposeTextSystems();
+            }
+            // Avoid changing the visual tree from inside a layout callback.
+            if (layoutChanged && IsBootstrapped)
+            {
+                layoutChanged = false;
+                ViewportResized?.Invoke();
             }
             richRenderer?.UpdateEffects(
                 Time.unscaledTime
             );
         }
 
-        private void OnUIReload(
-        PanelRenderer renderer,
-        VisualElement root
-    )
+        private void OnUIReload(PanelRenderer renderer, VisualElement root)
         {
+            if (IsBootstrapped) PlaybackInterrupted?.Invoke();
             IsBootstrapped = false;
-            PlaybackInterrupted?.Invoke();
-
-
+            layoutChanged = false;
             UnregisterGeometryCallback();
 
             DisposeTextSystems();
@@ -270,31 +283,23 @@ namespace DialogueSystem
             GeometryChangedEvent evt
         )
         {
-            TryMarkBootstrapped(
-                evt.newRect.width,
-                evt.newRect.height
-            );
+            TryMarkBootstrapped(textViewport.contentRect.width, textViewport.contentRect.height);
         }
 
-        private void TryMarkBootstrapped(
-            float width,
-            float height
-        )
+        private void TryMarkBootstrapped(float width, float height)
         {
+            if (!IsValidSize(width) || !IsValidSize(height)) return;
+            var size = new Vector2(width, height);
             if (IsBootstrapped)
-                return;
-
-            if (
-                !IsValidSize(width) ||
-                !IsValidSize(height)
-            )
             {
+                if (viewportSize != size) layoutChanged = true;
+                viewportSize = size;
                 return;
             }
 
+            viewportSize = size;
             IsBootstrapped = true;
-
-            UnregisterGeometryCallback();
+            Ready?.Invoke();
         }
 
         public bool CanFitText(
@@ -526,6 +531,16 @@ namespace DialogueSystem
             SetContinueVisible(
                 true
             );
+        }
+
+        internal int Revealed => typewriter.VisibleCharacters;
+        internal int ConsumedCommands => typewriter.ConsumedCommands;
+
+        internal void RestorePage(string source, int revealed)
+        {
+            var tokens = TextTokenParser.Parse(source);
+            richRenderer.SetTokens(richTokenParser.Parse(tokens));
+            typewriter.Restore(TextTypewriterTokenParser.Parse(tokens), revealed, IsWaiting, typewriter.PauseUntil);
         }
 
         public void CompleteText()

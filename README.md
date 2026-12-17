@@ -5,7 +5,7 @@ Targets **Unity 6000.5.6f1** and the existing UI Toolkit implementation. No olde
 
 ## Package
 
-- UPM name: `com.ra1ngo.dialogue-system`, version `0.2.0`.
+- UPM name: `com.ra1ngo.dialogue-system`, version `0.3.0`.
 - One runtime assembly: `DialogueSystem.Runtime`.
 - Dialogue API namespace: `DialogueSystem`.
 - Shared text API namespace: `DialogueSystem.Text`.
@@ -29,7 +29,8 @@ var controller = new DialogueController(view, localization, resolver);
 IDialogueSystem dialogue = controller;
 ```
 
-4. Before the first `StartDialogue`, wait until `view.IsBootstrapped` is true and the localization provider is ready. For example, an application's coroutine can yield `new UnityEngine.WaitUntil(() => view.IsBootstrapped)`. The flag means that the required UI elements and a positive viewport size exist; it is not a dialogue-completion flag.
+4. Make localization available before starting playback. The controller waits for the view to initialize and receive a positive text viewport. You can call StartLine or StartDialogue before that first layout.
+
 5. Pass the existing key-based data and forward physical input externally:
 
 ```csharp
@@ -79,9 +80,16 @@ Import `System.Collections`, `DialogueSystem` and `DialogueSystem.SpeechBubble`.
 | Replaced | Another run starts on the same controller |
 | Interrupted | Controller disposal, loss of the dialogue view or panel, a dialogue UI reload, bubble disable, reconfiguration or loss of its camera or anchor |
 
-Finishing typing, crossing a page, continuing a wait and receiving a text event do not complete a run. The concrete `Next()` bypasses remaining waits and pages of a line. Offscreen bubbles keep their timers. A bubble can rebuild its visual tree on UI reload. A missing line or unready dialogue view returns an interrupted handle. Starting after controller disposal throws `ObjectDisposedException`.
+Finishing typing, crossing a page, continuing a wait and receiving a text event do not complete a run. The concrete `Next()` bypasses remaining waits and pages of a line. Offscreen bubbles keep their timers. A bubble can rebuild its visual tree on UI reload. A missing line or destroyed view returns an interrupted handle. Starting after controller disposal throws `ObjectDisposedException`.
 
 **Migration from 0.1.0.** Existing calls can ignore return values. Update custom implementations of `IDialogueSystem` to implement StartLine and return DialogueHandle from StartDialogue. Recompile consumers. Replace method groups bound to void delegates with lambdas that discard the result. The application still owns input, movement, scene lifetime and orchestration.
+
+## Lifecycle (0.3.0)
+
+- A valid start returns a pending handle immediately. Until UI readiness, Submit and Next are ignored. Cancel, replacement and disposal work as usual. There is no timeout. Dispose the owner if a view will never activate.
+- Each view has one controller and one active or pending run. Separate views can play independently. The application decides which owners and views survive scene transitions. Unloading the view interrupts its run. A surviving view and controller keep playing.
+- Disabling a running view, losing its panel or rebuilding its visual tree interrupts the run. Re-enabling the view permits a fresh start. UI reload does not restore the old session.
+- Changes to the text viewport reflow the current line without repeating acknowledged pages, text events or elapsed pauses. An active wait still requires Submit. Explicit page breaks stay separate. If a fully revealed page shrinks into several fragments, Submit steps through them without typing them again. Future lines use the layout available when they start.
 
 ## Included behavior
 

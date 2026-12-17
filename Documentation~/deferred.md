@@ -2,8 +2,7 @@
 
 - External orchestration adapters (including EcaSystems), async/await support and playback queues.
 - Optional Unity Localization adapter, localization automation/table generation and locale-refresh behavior.
-- Persistent dialogue/view ownership across scenes. Current runs are interrupted on view teardown.
-- Dialogue UI reload interrupts playback; viewport resize does not repaginate an existing line.
+- Saving and restoring a session across process restarts. Scene ownership belongs to the application. See the lifecycle contract in README.md.
 - `[event]` currently logs through DialogueController; no completion meaning or gameplay dispatch is assigned to it.
 - Instant presentation bypasses typewriter commands, including `[wait]` and `[event]`; inline `[instant]` has different semantics. Preserve until explicitly revisited.
 - Shared mutable `TextRichEffectRegistry.Default` and extension ownership.
