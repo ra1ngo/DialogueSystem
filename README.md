@@ -81,6 +81,12 @@ bubble.Show("[effect=wave]Hello![/effect]", 3f);
 
 Pass resolved text directly. A second `Show` replaces the message and resets its timer. The default is 2.5 seconds. Call `Hide()` to dismiss early. The scaled timer continues offscreen. Visible text effects use unscaled time. Disabling the controller removes its visual tree. The application supplies the panel and camera, with Camera.main as a fallback. No dialogue session or input adapter is required.
 
+## Unity Test Framework
+
+The package includes two test assemblies in `Tests/`. To discover them in a Unity project, install Unity Test Framework and include `"testables": ["com.ra1ngo.dialogue-system"]` at the top level of Packages/manifest.json. The adjacent Sandbox already has this configuration.
+
+Run `DialogueSystem.Tests.EditMode` and `DialogueSystem.Tests.PlayMode` in Test Runner. Edit Mode covers markup, command ordering, cadence, presentation defaults and pagination. Play Mode creates a fresh instance of the shipped UI prefab for each test, exercises playback and world anchors, and observes animated glyphs. It uses the Editor AssetDatabase and requires graphics. It does not run in a standalone player. No sample scene or physical input is required.
+
 ## Validation
 
 Extraction V1 has passed real Unity 6000.5.6f1 import, prefab/asset checks, 33 Sandbox Play Mode checks and a Windows development build. See `Documentation~/sandbox-v1.md` for results, evidence and remaining limits. The adjacent Sandbox uses `"com.ra1ngo.dialogue-system": "file:../../DialogueSystem"` relative to its `Packages` directory.

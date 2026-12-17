@@ -1,0 +1,13 @@
+{
+    "name": "DialogueSystem.Tests.EditMode",
+    "references": [
+        "DialogueSystem.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "optionalUnityReferences": [
+        "TestAssemblies"
+    ],
+    "autoReferenced": false
+}

@@ -9,7 +9,7 @@
 - Instant presentation bypasses typewriter commands, including `[wait]` and `[event]`; inline `[instant]` has different semantics. Preserve until explicitly revisited.
 - Shared mutable `TextRichEffectRegistry.Default` and extension ownership.
 - Null-safety, malformed data and missing keys; no broad defensive-code changes in this extraction.
-- Automated tests for pagination/markup/typewriter and controller lifecycle.
+- Extend the existing Unity Test Framework suites when adding completion, locale refresh or scene ownership.
 - Expand coverage beyond the [validated Sandbox demo](sandbox-v1.md). The existing scene uses Sandbox-only keyboard input and in-memory localization.
 - Unity version compatibility beyond 6000.5.6f1, especially PanelRenderer and glyph-processing APIs.
 - Existing pagination edge cases, including oversized words and one-shot commands near page boundaries, remain unchanged.
